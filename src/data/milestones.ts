@@ -46,3 +46,7 @@ export const MILESTONES: Milestone[] = [
     ],
   },
 ];
+
+export function milestoneOf(chapterId: number): Milestone | undefined {
+  return MILESTONES.find((m) => m.chapterIds.includes(chapterId));
+}

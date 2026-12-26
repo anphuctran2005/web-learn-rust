@@ -1,11 +1,10 @@
-import { motion } from 'framer-motion';
-import { Cloud, CloudAlert, CloudOff, LoaderCircle, Menu } from 'lucide-react';
+import { Menu, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ChapterDetail from './components/ChapterDetail';
 import Dashboard from './components/Dashboard';
 import PomodoroTimer from './components/PomodoroTimer';
 import ProjectBoard from './components/ProjectBoard';
-import Sidebar from './components/Sidebar';
+import Sidebar, { NAV } from './components/Sidebar';
 import SyncModal, { type CloudPhase, type SyncNotice } from './components/SyncModal';
 import TimelineView from './components/TimelineView';
 import { FIREBASE_CONFIG } from './config/firebase';
@@ -23,6 +22,7 @@ import {
   updateChapter,
 } from './services/progress';
 import { createBrowserStorage } from './services/storage';
+import { THEME_KEY, loadTheme, saveTheme, type Theme } from './services/theme';
 import type { ChapterProgress, MergeReport, ProgressPayload, SyncResult } from './types';
 
 const SYNC_DELAY_MS = 4000;
@@ -31,6 +31,7 @@ const { storage, persistent } = createBrowserStorage();
 const deps: SyncDeps = { storage, now: () => new Date() };
 clearLegacyGistKeys(storage);
 const initial = loadProgress(storage);
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 type View = { name: 'dashboard' | 'timeline' | 'projects' } | { name: 'chapter'; id: number };
 
@@ -58,6 +59,7 @@ export default function App() {
   );
   const [saveFailed, setSaveFailed] = useState(!persistent);
   const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() => loadTheme(storage, systemDark.matches));
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   /** Tăng sau mỗi lần sửa tại tab này; là tín hiệu hẹn giờ auto-sync. */
@@ -175,6 +177,28 @@ export default function App() {
     };
   }, [replace]);
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  // Đọc lại từ storage nên chỉ đổi theo hệ điều hành khi người dùng chưa tự chọn.
+  useEffect(() => {
+    const refresh = () => setTheme(loadTheme(storage, systemDark.matches));
+    const onThemeStorage = (event: StorageEvent) => event.key === THEME_KEY && refresh();
+    systemDark.addEventListener('change', refresh);
+    window.addEventListener('storage', onThemeStorage);
+    return () => {
+      systemDark.removeEventListener('change', refresh);
+      window.removeEventListener('storage', onThemeStorage);
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    saveTheme(next, storage);
+    setTheme(next);
+  };
+
   const onChapterChange = useCallback(
     (id: number, patch: Partial<Omit<ChapterProgress, 'updatedAt'>>) => commit((p) => updateChapter(p, id, patch, new Date())),
     [commit],
@@ -212,7 +236,6 @@ export default function App() {
   };
 
   const attention = conflict !== null || notice?.tone === 'warning';
-  const SyncIcon = busy ? LoaderCircle : attention ? CloudAlert : user ? Cloud : CloudOff;
   const syncLabel = busy
     ? 'Đang đồng bộ'
     : conflict
@@ -226,40 +249,59 @@ export default function App() {
             : 'Chỉ lưu trên máy';
   const chapter = view.name === 'chapter' ? RUST_BOOK.find((c) => c.id === view.id) : undefined;
 
+  const href = hrefOf(view);
+  const themeLabel = theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+
   return (
-    <div className="lg:flex">
-      <Sidebar progress={progress} currentHref={hrefOf(view)} open={menuOpen} onClose={() => setMenuOpen(false)} />
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-canvas px-4 py-2.5 sm:px-8">
-          <button type="button" className="rounded p-1.5 text-muted hover:text-ink lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Mở menu">
-            <Menu size={20} />
-          </button>
+    <>
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-1 border-b border-line bg-canvas px-2 sm:gap-3 sm:px-4">
+        <button type="button" className="p-2 lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Mở menu">
+          <Menu size={22} />
+        </button>
+        <a href="#/" className="hidden whitespace-nowrap font-slab text-xl sm:block lg:w-[18.5rem]">Sổ học Rust</a>
+        <nav aria-label="Trang chính" className="hidden h-full lg:flex">
+          {NAV.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              aria-current={href === item.href ? 'page' : undefined}
+              className={`mr-6 flex items-center border-b-4 border-t-4 border-t-transparent ${
+                href === item.href ? 'border-b-ink font-bold' : 'border-b-transparent text-muted hover:text-ink'
+              }`}
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+        <div className="ml-auto">
           <PomodoroTimer sessionsToday={progress.pomodoro.completedSessions[localDay(new Date())] ?? 0} onComplete={onPomodoro} />
-          <button
-            type="button"
-            onClick={() => setSyncOpen(true)}
-            title={notice?.message}
-            aria-label={`Đồng bộ: ${syncLabel}`}
-            className={`btn ml-auto ${attention && !busy ? 'border-doing' : ''}`}
-          >
-            <SyncIcon size={16} className={busy ? 'animate-spin' : attention ? 'text-doing' : ''} aria-hidden />
-            <span className="hidden sm:inline">{syncLabel}</span>
-          </button>
-        </header>
+        </div>
+        <button type="button" className="p-2 text-muted hover:text-ink" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+          {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSyncOpen(true)}
+          title={notice?.message}
+          aria-label={`Đồng bộ: ${syncLabel}`}
+          className={`btn whitespace-nowrap px-2.5 py-1.5 sm:px-3.5 ${attention && !busy ? 'border-2 border-warn' : ''}`}
+        >
+          {syncLabel}
+        </button>
+      </header>
 
-        {saveFailed && (
-          <p role="alert" className="border-b border-doing bg-panel px-4 py-3 text-sm sm:px-8">
-            Trình duyệt không cho lưu dữ liệu (chế độ riêng tư hoặc hết dung lượng). Hãy Export JSON trước khi đóng tab.
-          </p>
-        )}
-
-        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
-          <motion.div key={hrefOf(view)} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
-            {chapter && <ChapterDetail chapter={chapter} progress={progress} onChange={onChapterChange} />}
-            {view.name === 'dashboard' && <Dashboard progress={progress} />}
-            {view.name === 'timeline' && <TimelineView progress={progress} />}
-            {view.name === 'projects' && <ProjectBoard progress={progress} onToggleStep={onToggleStep} />}
-          </motion.div>
+      <div className="lg:flex">
+        <Sidebar progress={progress} currentHref={href} open={menuOpen} onClose={() => setMenuOpen(false)} />
+        <main className="min-w-0 flex-1">
+          {saveFailed && (
+            <p role="alert" className="border-b-4 border-warn px-4 py-3 sm:px-8">
+              Trình duyệt không cho lưu dữ liệu (chế độ riêng tư hoặc hết dung lượng). Hãy Export JSON trước khi đóng tab.
+            </p>
+          )}
+          {chapter && <ChapterDetail key={chapter.id} chapter={chapter} progress={progress} onChange={onChapterChange} />}
+          {view.name === 'dashboard' && <Dashboard progress={progress} />}
+          {view.name === 'timeline' && <TimelineView progress={progress} />}
+          {view.name === 'projects' && <ProjectBoard progress={progress} onToggleStep={onToggleStep} />}
         </main>
       </div>
 
@@ -279,6 +321,6 @@ export default function App() {
           onImport={onImport}
         />
       )}
-    </div>
+    </>
   );
 }

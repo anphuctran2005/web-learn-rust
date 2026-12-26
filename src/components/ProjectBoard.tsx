@@ -1,6 +1,7 @@
+import { MILESTONES } from '../data/milestones';
 import { PROJECTS } from '../data/projects';
 import type { ProgressPayload } from '../types';
-import { CheckRow, ProgressBar } from './ui';
+import { CheckRow } from './ui';
 
 interface ProjectBoardProps {
   progress: ProgressPayload;
@@ -9,54 +10,55 @@ interface ProjectBoardProps {
 
 export default function ProjectBoard({ progress, onToggleStep }: ProjectBoardProps) {
   return (
-    <div>
-      <h1 className="text-2xl font-semibold sm:text-3xl">Dự án CLI &amp; Systems</h1>
-      <p className="mt-2 max-w-2xl text-muted">
-        Làm từng bước theo thứ tự và commit sau mỗi bước. Luật No-AI vẫn áp dụng: tự gõ, tự đọc lỗi trước khi tra cứu.
-      </p>
-      <div className="mt-8 grid items-start gap-5 xl:grid-cols-2">
-        {PROJECTS.map((project) => {
-          const steps = progress.projects[project.id]?.steps ?? {};
-          const done = project.steps.filter((s) => steps[s.id]).length;
-          return (
-            <section key={project.id} className="panel p-5">
-              <div className="flex items-baseline justify-between gap-4">
-                <h2 className="text-lg font-semibold">{project.title}</h2>
-                <span className="shrink-0 font-mono text-sm tabular-nums text-muted">
-                  {done}/{project.steps.length}
-                </span>
-              </div>
-              <p className="mb-4 mt-1 text-sm text-muted">{project.summary}</p>
-              <ProgressBar value={done} max={project.steps.length} label={`Dự án ${project.title}`} />
-              <p className="mt-4 text-sm text-muted">
-                Crate: <span className="font-mono text-ink">{project.crates.join(', ')}</span>
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                Chương liên quan:{' '}
-                {project.chapterIds.map((id, i) => (
-                  <span key={id}>
-                    {i > 0 && ', '}
-                    <a href={`#/chapter/${id}`} className="font-mono text-rust-soft hover:underline">
-                      {id}
-                    </a>
-                  </span>
-                ))}
-              </p>
-              <ul className="mt-3 divide-y divide-line">
-                {project.steps.map((step) => (
-                  <CheckRow
-                    key={step.id}
-                    item={{ id: step.id, label: step.title }}
-                    detail={step.detail}
-                    checked={steps[step.id] === true}
-                    onToggle={() => onToggleStep(project.id, step.id)}
-                  />
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+    <div className="wrap pb-16 pt-10">
+      <h1 className="font-slab text-4xl leading-tight">Dự án CLI &amp; Systems</h1>
+      <p className="mt-3 max-w-xl text-lg text-muted">Làm từng bước theo thứ tự, commit sau mỗi bước, tự gõ và tự đọc lỗi trước khi tra cứu.</p>
+
+      {PROJECTS.map((project) => {
+        const steps = progress.projects[project.id]?.steps ?? {};
+        const done = project.steps.filter((s) => steps[s.id]).length;
+        return (
+          <section
+            key={project.id}
+            data-ms={MILESTONES.find((m) => m.projectIds.includes(project.id))?.id}
+            className="mt-14 grid gap-x-12 gap-y-4 lg:grid-cols-[17rem_minmax(0,1fr)]"
+          >
+            <div className="lg:sticky lg:top-24 lg:self-start">
+              <h2 className="font-slab text-2xl leading-8 text-ms-ink">{project.title}</h2>
+              <p className="mt-2">{project.summary}</p>
+              <dl className="mt-4 space-y-1 text-[15px]">
+                <div className="flex gap-2">
+                  <dt className="text-muted">Crate</dt>
+                  <dd className="font-mono text-sm leading-6">{project.crates.join(', ')}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-muted">Chương liên quan</dt>
+                  <dd className="flex flex-wrap gap-x-2">
+                    {project.chapterIds.map((id) => (
+                      <a key={id} href={`#/chapter/${id}`} className="link">{id}</a>
+                    ))}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-muted">Đã xong</dt>
+                  <dd>{done}/{project.steps.length} bước</dd>
+                </div>
+              </dl>
+            </div>
+            <ol className="border-t-2 border-ms">
+              {project.steps.map((step) => (
+                <CheckRow
+                  key={step.id}
+                  item={{ id: step.id, label: step.title }}
+                  detail={step.detail}
+                  checked={steps[step.id] === true}
+                  onToggle={() => onToggleStep(project.id, step.id)}
+                />
+              ))}
+            </ol>
+          </section>
+        );
+      })}
     </div>
   );
 }

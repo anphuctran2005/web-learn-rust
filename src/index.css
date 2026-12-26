@@ -3,10 +3,71 @@
 @tailwind utilities;
 
 @layer base {
-  html {
-    background: #0f1115;
-    color-scheme: dark;
+  /* Sáng: giấy trắng. */
+  :root {
+    color-scheme: light;
+    --canvas: 255 255 255;
+    --surface: 238 243 241;
+    --line: 196 207 203;
+    --rule: 205 221 233;
+    --ink: 29 43 40;
+    --muted: 83 99 95;
+    --ok: 11 114 97;
+    --warn: 122 85 0;
+    --danger: 167 33 69;
   }
+  /* Tối: màu bảng xanh. */
+  .dark {
+    color-scheme: dark;
+    --canvas: 23 42 38;
+    --surface: 31 54 49;
+    --line: 62 92 85;
+    --rule: 47 76 70;
+    --ink: 237 243 241;
+    --muted: 174 194 188;
+    --ok: 116 215 193;
+    --warn: 255 210 87;
+    --danger: 255 157 176;
+  }
+
+  /* Mỗi cột mốc một màu: ms là nền, ms-on là chữ trên nền đó, ms-ink là chữ trên giấy. */
+  :root,
+  [data-ms='foundation'] {
+    --ms: 11 114 97;
+    --ms-on: 255 255 255;
+    --ms-ink: 11 114 97;
+  }
+  [data-ms='core'] {
+    --ms: 46 36 89;
+    --ms-on: 255 255 255;
+    --ms-ink: 69 55 135;
+  }
+  [data-ms='cli'] {
+    --ms: 167 33 69;
+    --ms-on: 255 255 255;
+    --ms-ink: 167 33 69;
+  }
+  [data-ms='systems'] {
+    --ms: 255 200 50;
+    --ms-on: 29 43 40;
+    --ms-ink: 122 85 0;
+  }
+  .dark,
+  .dark [data-ms='foundation'] {
+    --ms-ink: 116 215 193;
+  }
+  .dark [data-ms='core'] {
+    --ms: 84 71 156;
+    --ms-ink: 198 189 247;
+  }
+  .dark [data-ms='cli'] {
+    --ms: 176 42 80;
+    --ms-ink: 255 157 176;
+  }
+  .dark [data-ms='systems'] {
+    --ms-ink: 255 210 87;
+  }
+
   body {
     @apply min-h-dvh bg-canvas font-sans text-ink antialiased;
   }
@@ -16,21 +77,30 @@
     text-wrap: balance;
   }
   :focus-visible {
-    @apply outline outline-2 outline-offset-2 outline-rust-soft;
+    @apply outline outline-[3px] outline-offset-2 outline-ink;
   }
 }
 
 @layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-5xl px-4 sm:px-8;
+  }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border border-line bg-raised px-3 py-2 text-sm font-medium text-ink transition-colors hover:border-muted disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 border border-ink px-3.5 py-2 text-[15px] font-medium text-ink transition-colors hover:bg-ink hover:text-canvas disabled:pointer-events-none disabled:opacity-45;
   }
   .btn-primary {
-    @apply border-rust bg-rust text-canvas hover:border-rust-soft hover:bg-rust-soft;
+    @apply bg-ink text-canvas hover:bg-ms hover:text-ms-on;
   }
   .field {
-    @apply w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/70;
+    @apply w-full border border-muted bg-canvas px-3 py-2 text-[15px] text-ink placeholder:text-muted;
   }
-  .panel {
-    @apply rounded-lg border border-line bg-panel;
+  .link {
+    @apply underline decoration-line decoration-2 underline-offset-4 transition-colors hover:decoration-current;
+  }
+  /* Vở kẻ dòng 32px, đi cùng leading-8. Nền cuộn theo chữ nên dòng luôn khớp. */
+  .ruled {
+    padding-block: 0;
+    background-attachment: local;
+    background-image: repeating-linear-gradient(transparent 0 31px, rgb(var(--rule)) 31px 32px);
   }
 }

@@ -70,11 +70,11 @@ export default function PomodoroTimer({ sessionsToday, onComplete }: PomodoroTim
     document.title = running ? `${clock} ${LABEL[mode]}` : TITLE;
   }, [clock, mode, running]);
 
-  const iconButton = 'rounded p-1.5 text-muted transition-colors hover:bg-raised hover:text-ink';
+  const iconButton = 'p-1.5 text-muted transition-colors hover:text-ink';
   return (
     <div className="flex items-center gap-1" role="group" aria-label="Pomodoro">
-      <span className="hidden text-sm text-muted sm:inline">{LABEL[mode]}</span>
-      <span className={`mx-1 font-mono text-base font-medium tabular-nums ${mode === 'break' ? 'text-done' : 'text-ink'}`}>{clock}</span>
+      <span className="hidden text-[15px] text-muted xl:inline">{LABEL[mode]}</span>
+      <span className={`mx-1 font-mono text-lg font-bold tabular-nums ${mode === 'break' ? 'text-ok' : 'text-ink'}`}>{clock}</span>
       <button
         type="button"
         className={iconButton}
@@ -96,7 +96,7 @@ export default function PomodoroTimer({ sessionsToday, onComplete }: PomodoroTim
       >
         <SkipForward size={16} />
       </button>
-      <span className="ml-1 hidden whitespace-nowrap text-sm text-muted md:inline">{sessionsToday} phiên hôm nay</span>
+      <span className="ml-1 hidden whitespace-nowrap text-[15px] text-muted xl:inline">{sessionsToday} phiên hôm nay</span>
     </div>
   );
 }
