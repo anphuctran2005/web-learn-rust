@@ -1,0 +1,67 @@
+import type { Project } from '../types';
+
+export const PROJECTS: Project[] = [
+  {
+    id: 'guessing-game',
+    title: 'Guessing Game',
+    summary: 'Trò chơi đoán số trong terminal. Bài khởi động về input, kiểu dữ liệu và match.',
+    crates: ['rand'],
+    chapterIds: [1, 2, 3],
+    steps: [
+      { id: 'init', title: 'Khởi tạo dự án', detail: 'cargo new guessing_game, thêm rand bằng cargo add và chạy cargo run lần đầu.' },
+      { id: 'secret', title: 'Sinh số bí mật từ 1 đến 100', detail: 'Dùng rand để lấy số ngẫu nhiên trong khoảng 1..=100.' },
+      { id: 'input', title: 'Đọc và chuyển đổi input', detail: 'read_line, trim, parse::<u32>. Nhập chữ thì báo nhẹ nhàng và cho nhập lại, không panic.' },
+      { id: 'compare', title: 'So sánh bằng match', detail: 'match trên guess.cmp(&secret) với đủ ba nhánh của Ordering.' },
+      { id: 'loop', title: 'Lặp và đếm số lần đoán', detail: 'Thoát vòng lặp khi đúng, in tổng số lần đã đoán.' },
+      { id: 'extend', title: 'Giới hạn lượt và chọn độ khó', detail: 'Dùng enum Difficulty quyết định khoảng số và số lượt tối đa.' },
+    ],
+  },
+  {
+    id: 'minigrep',
+    title: 'Minigrep Log Scanner',
+    summary: 'Từ minigrep trong sách phát triển thành công cụ quét log theo phong cách ripgrep.',
+    crates: ['regex', 'walkdir'],
+    chapterIds: [8, 9, 11, 12, 13],
+    steps: [
+      { id: 'book', title: 'Hoàn thành bản minigrep trong sách', detail: 'Tách main.rs và lib.rs, có Config::build, run và search.' },
+      { id: 'tdd', title: 'Viết test cho search trước', detail: 'Có trường hợp phân biệt và không phân biệt hoa thường, kèm chuỗi tiếng Việt.' },
+      { id: 'stream', title: 'Đọc từng dòng bằng BufReader', detail: 'Thay read_to_string để quét file log lớn mà không nạp hết vào RAM.' },
+      { id: 'line-number', title: 'In số dòng và ngữ cảnh', detail: 'Dùng enumerate cho số dòng và hỗ trợ -C n để in n dòng trước và sau.' },
+      { id: 'level', title: 'Lọc theo mức log', detail: 'Parse ERROR, WARN, INFO, DEBUG thành enum LogLevel bằng FromStr.' },
+      { id: 'recursive', title: 'Quét đệ quy cả thư mục', detail: 'Dùng walkdir, bỏ qua file nhị phân và file không có quyền đọc thay vì dừng chương trình.' },
+      { id: 'summary', title: 'Thống kê và mã thoát', detail: 'Đếm số lần khớp theo file bằng HashMap. Thoát 0 nếu có kết quả, 1 nếu không, 2 nếu lỗi.' },
+    ],
+  },
+  {
+    id: 'task-cli',
+    title: 'CLI clap + anyhow + serde_json',
+    summary: 'Trình quản lý công việc trong terminal, lưu dữ liệu JSON, cấu trúc như một CLI thực tế.',
+    crates: ['clap', 'anyhow', 'serde', 'serde_json'],
+    chapterIds: [5, 6, 7, 9, 14],
+    steps: [
+      { id: 'clap', title: 'Khai báo lệnh bằng clap derive', detail: 'Bật feature derive, tạo các subcommand add, list, done, remove và kiểm tra --help.' },
+      { id: 'model', title: 'Định nghĩa model với serde', detail: 'struct Task có #[derive(Serialize, Deserialize)], enum Status dùng rename_all = "snake_case".' },
+      { id: 'storage', title: 'Đọc ghi file JSON', detail: 'Chưa có file thì coi là danh sách rỗng. Ghi ra file tạm rồi rename để không hỏng dữ liệu khi bị ngắt giữa chừng.' },
+      { id: 'errors', title: 'Thêm ngữ cảnh lỗi bằng anyhow', detail: 'Dùng with_context để lỗi ghi rõ đang đọc file nào, bail! khi không tìm thấy id.' },
+      { id: 'output', title: 'Xuất dạng bảng và --json', detail: 'Mặc định in cho người đọc, --json để ghép với jq hoặc script khác.' },
+      { id: 'tests', title: 'Viết integration test', detail: 'Chạy binary thật với thư mục tạm, kiểm tra stdout và mã thoát.' },
+      { id: 'release', title: 'Tối ưu bản release và cài đặt', detail: 'Bật lto và strip trong [profile.release], rồi cargo install --path .' },
+    ],
+  },
+  {
+    id: 'web-server',
+    title: 'Multi-threaded Server',
+    summary: 'Web server tự xây từ TcpListener với ThreadPool riêng và cơ chế dừng êm.',
+    crates: ['chỉ dùng std'],
+    chapterIds: [15, 16, 21],
+    steps: [
+      { id: 'tcp', title: 'Lắng nghe kết nối TCP', detail: 'TcpListener::bind("127.0.0.1:7878") và duyệt incoming().' },
+      { id: 'http', title: 'Phân tích request và trả HTML', detail: 'Đọc request line bằng BufReader, trả 200 hoặc 404 kèm Content-Length đúng theo byte.' },
+      { id: 'slow', title: 'Tái hiện vấn đề đơn luồng', detail: 'Thêm route /sleep và chứng kiến request khác bị chặn trước khi sửa.' },
+      { id: 'pool', title: 'Xây ThreadPool', detail: 'ThreadPool::new(size) tạo các Worker cùng nhận job qua Arc<Mutex<Receiver<Job>>>.' },
+      { id: 'execute', title: 'Viết execute với đúng trait bound', detail: "F: FnOnce() + Send + 'static, đóng gói thành Box<dyn FnOnce() + Send>." },
+      { id: 'shutdown', title: 'Dừng êm bằng Drop', detail: 'drop sender trước, sau đó join từng worker và ghi log khi thoát.' },
+      { id: 'robust', title: 'Chịu lỗi tốt hơn', detail: 'Thay unwrap bằng xử lý lỗi, đặt read timeout, bắt panic của job để worker không chết.' },
+    ],
+  },
+];
