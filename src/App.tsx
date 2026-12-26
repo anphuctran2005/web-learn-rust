@@ -6,25 +6,16 @@ import Dashboard from './components/Dashboard';
 import PomodoroTimer from './components/PomodoroTimer';
 import ProjectBoard from './components/ProjectBoard';
 import Sidebar from './components/Sidebar';
-import SyncModal, { type SyncNotice } from './components/SyncModal';
+import SyncModal, { type CloudPhase, type SyncNotice } from './components/SyncModal';
 import TimelineView from './components/TimelineView';
+import { FIREBASE_CONFIG } from './config/firebase';
 import { RUST_BOOK } from './data/rustBook';
-import {
-  CONFIG_KEY,
-  acceptMerge,
-  createGist,
-  loadConfig,
-  loadSyncMark,
-  mergeProgress,
-  pullProgress,
-  pushProgress,
-  saveConfig,
-  type SyncDeps,
-} from './services/gistSync';
+import { acceptMerge, clearLegacyGistKeys, syncProgress, type SyncDeps } from './services/cloudSync';
+import type { CloudClient, CloudUser } from './services/firebase';
+import { mergeProgress } from './services/merge';
 import {
   PROGRESS_KEY,
   completePomodoro,
-  fingerprint,
   loadProgress,
   localDay,
   saveProgress,
@@ -32,12 +23,13 @@ import {
   updateChapter,
 } from './services/progress';
 import { createBrowserStorage } from './services/storage';
-import type { ChapterProgress, GistConfig, MergeReport, ProgressPayload, SyncResult } from './types';
+import type { ChapterProgress, MergeReport, ProgressPayload, SyncResult } from './types';
 
 const SYNC_DELAY_MS = 4000;
 
 const { storage, persistent } = createBrowserStorage();
-const deps: SyncDeps = { storage, fetchFn: (url, init) => fetch(url, init), now: () => new Date() };
+const deps: SyncDeps = { storage, now: () => new Date() };
+clearLegacyGistKeys(storage);
 const initial = loadProgress(storage);
 
 type View = { name: 'dashboard' | 'timeline' | 'projects' } | { name: 'chapter'; id: number };
@@ -57,7 +49,8 @@ function hrefOf(view: View): string {
 
 export default function App() {
   const [progress, setProgress] = useState(initial.progress);
-  const [config, setConfig] = useState(() => loadConfig(storage));
+  const [phase, setPhase] = useState<CloudPhase>(FIREBASE_CONFIG ? 'loading' : 'off');
+  const [user, setUser] = useState<CloudUser | null>(null);
   const [view, setView] = useState(() => parseHash(window.location.hash));
   const [conflict, setConflict] = useState<MergeReport | null>(null);
   const [notice, setNotice] = useState<SyncNotice | null>(
@@ -73,7 +66,10 @@ export default function App() {
   // Bản mới nhất cho các tác vụ bất đồng bộ, tránh dùng state cũ trong closure.
   const latest = useRef(progress);
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const started = useRef(false);
+  const client = useRef<CloudClient | null>(null);
+  const connecting = useRef(false);
+  /** Còn thay đổi chưa đẩy lên tài khoản. */
+  const dirty = useRef(false);
 
   const replace = useCallback((next: ProgressPayload) => {
     latest.current = next;
@@ -85,72 +81,82 @@ export default function App() {
       const next = update(latest.current);
       replace(next);
       setSaveFailed(!saveProgress(next, storage) || !persistent);
+      dirty.current = true;
       setEdits((n) => n + 1);
     },
     [replace],
   );
 
-  /** Chạy tuần tự mọi thao tác Gist để hai lần ghi không giẫm lên nhau. */
+  /** Chạy tuần tự để hai lần đồng bộ không giẫm lên nhau. */
   const enqueue = useCallback(
-    (operation: () => Promise<SyncResult>, onResult?: (result: SyncResult) => void) => {
+    (operation: () => Promise<SyncResult>) => {
       queue.current = queue.current.then(async () => {
         setBusy(true);
+        dirty.current = false;
         const result = await operation();
         setBusy(false);
-        setNotice({ tone: result.status === 'synced' || result.status === 'unchanged' ? 'ok' : 'warning', message: result.message });
+        if (result.status === 'pulled') replace(result.progress);
+        if (result.status === 'warning') dirty.current = true;
+        setNotice({ tone: result.status === 'warning' || result.status === 'conflict' ? 'warning' : 'ok', message: result.message });
         if (result.status === 'conflict') {
           setConflict(result.report);
           setSyncOpen(true);
         } else if (result.status !== 'warning') {
           setConflict(null);
         }
-        onResult?.(result);
       });
+      return queue.current;
     },
-    [],
+    [replace],
   );
 
-  const push = useCallback(
-    (target: GistConfig) => enqueue(() => pushProgress(() => latest.current, target, deps)),
+  const sync = useCallback(
+    (uid: string) => {
+      const store = client.current?.storeFor(uid);
+      return store ? enqueue(() => syncProgress(() => latest.current, uid, store, deps)) : Promise.resolve();
+    },
     [enqueue],
   );
 
-  const pull = useCallback(
-    (target: GistConfig) =>
-      enqueue(
-        () => pullProgress(() => latest.current, target, deps),
-        (result) => {
-          if (result.status === 'synced') replace(result.progress);
-          // Có thay đổi từ lúc offline chưa kịp đẩy lên.
-          if (
-            result.status === 'unchanged' &&
-            target.autoSync &&
-            loadSyncMark(target.gistId, storage)?.fingerprint !== fingerprint(latest.current)
-          ) {
-            push(target);
-          }
-        },
-      ),
-    [enqueue, push, replace],
-  );
-
-  const applyConfig = useCallback((next: GistConfig) => {
-    saveConfig(next, storage);
-    setConfig(next);
-    setConflict(null);
+  // Tải SDK ngay khi mở app: chờ tới lúc bấm nút mới tải thì trình duyệt sẽ chặn cửa sổ đăng nhập.
+  useEffect(() => {
+    if (!FIREBASE_CONFIG || connecting.current) return;
+    connecting.current = true;
+    const config = FIREBASE_CONFIG;
+    import('./services/firebase').then(
+      ({ connectFirebase }) => {
+        client.current = connectFirebase(config, setUser);
+        setPhase('ready');
+      },
+      () => setPhase('failed'),
+    );
   }, []);
 
+  const uid = user?.uid;
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (config.autoSync && config.token && config.gistId) pull(config);
-  }, [config, pull]);
+    if (uid) void sync(uid);
+  }, [uid, sync]);
 
   useEffect(() => {
-    if (edits === 0 || conflict || !config.autoSync || !config.token || !config.gistId) return;
-    const timer = window.setTimeout(() => push(config), SYNC_DELAY_MS);
+    if (edits === 0 || conflict || !uid) return;
+    const timer = window.setTimeout(() => void sync(uid), SYNC_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [edits, conflict, config, push]);
+  }, [edits, conflict, uid, sync]);
+
+  // Mở lại tab hoặc có mạng lại thì lấy bản mới; rời tab thì đẩy nốt phần chưa kịp gửi.
+  useEffect(() => {
+    if (!uid || conflict) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' || dirty.current) void sync(uid);
+    };
+    const onOnline = () => void sync(uid);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [uid, conflict, sync]);
 
   useEffect(() => {
     const onHash = () => {
@@ -160,7 +166,6 @@ export default function App() {
     // Tab khác vừa lưu: nhận bản đó để hai tab không ghi đè nhau.
     const onStorage = (event: StorageEvent) => {
       if (event.key === PROGRESS_KEY && event.newValue !== null) replace(loadProgress(storage).progress);
-      if (event.key === CONFIG_KEY) setConfig(loadConfig(storage));
     };
     window.addEventListener('hashchange', onHash);
     window.addEventListener('storage', onStorage);
@@ -180,11 +185,24 @@ export default function App() {
   );
   const onPomodoro = useCallback(() => commit((p) => completePomodoro(p, new Date())), [commit]);
 
+  const onSignIn = async () => {
+    const error = (await client.current?.signIn()) ?? null;
+    setNotice(error ? { tone: 'warning', message: error } : null);
+  };
+
+  const onSignOut = async () => {
+    if (uid && dirty.current && !conflict) await sync(uid);
+    await client.current?.signOut();
+    setConflict(null);
+    setNotice(null);
+  };
+
   const onConfirmMerge = () => {
-    if (!conflict) return;
-    enqueue(() => {
-      replace(acceptMerge(conflict, () => latest.current, deps));
-      return pushProgress(() => latest.current, config, deps);
+    const store = uid && client.current?.storeFor(uid);
+    if (!conflict || !store) return;
+    void enqueue(() => {
+      replace(acceptMerge(conflict, () => latest.current, uid, deps));
+      return syncProgress(() => latest.current, uid, store, deps);
     });
   };
 
@@ -193,10 +211,19 @@ export default function App() {
     setNotice({ tone: 'ok', message: mode === 'replace' ? 'Đã khôi phục tiến độ từ file.' : 'Đã gộp file vào tiến độ hiện tại.' });
   };
 
-  const connected = config.token !== '' && config.gistId !== '';
   const attention = conflict !== null || notice?.tone === 'warning';
-  const SyncIcon = busy ? LoaderCircle : attention ? CloudAlert : connected ? Cloud : CloudOff;
-  const syncLabel = busy ? 'Đang đồng bộ' : conflict ? 'Cần xác nhận' : attention ? 'Xem cảnh báo' : connected ? 'Đã nối Gist' : 'Chỉ lưu trên máy';
+  const SyncIcon = busy ? LoaderCircle : attention ? CloudAlert : user ? Cloud : CloudOff;
+  const syncLabel = busy
+    ? 'Đang đồng bộ'
+    : conflict
+      ? 'Cần xác nhận'
+      : attention
+        ? 'Xem cảnh báo'
+        : user
+          ? 'Đã đồng bộ'
+          : phase === 'ready'
+            ? 'Đăng nhập'
+            : 'Chỉ lưu trên máy';
   const chapter = view.name === 'chapter' ? RUST_BOOK.find((c) => c.id === view.id) : undefined;
 
   return (
@@ -239,22 +266,15 @@ export default function App() {
       {syncOpen && (
         <SyncModal
           progress={progress}
-          config={config}
+          phase={phase}
+          user={user}
           conflict={conflict}
           notice={notice}
           busy={busy}
           onClose={() => setSyncOpen(false)}
-          onSaveConfig={applyConfig}
-          onCreateGist={(draft) =>
-            enqueue(
-              () => createGist(() => latest.current, draft.token, deps),
-              (result) => {
-                if (result.status === 'synced') applyConfig({ ...draft, gistId: result.gistId });
-              },
-            )
-          }
-          onPull={() => pull(config)}
-          onPush={() => push(config)}
+          onSignIn={() => void onSignIn()}
+          onSignOut={() => void onSignOut()}
+          onSync={() => uid && void sync(uid)}
           onConfirmMerge={onConfirmMerge}
           onImport={onImport}
         />

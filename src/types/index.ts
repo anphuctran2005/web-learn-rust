@@ -100,27 +100,25 @@ export interface StorageAdapter {
   removeItem(key: string): void;
 }
 
-export interface GistConfig {
-  token: string;
-  gistId: string;
-  autoSync: boolean;
-}
-
-/** Mốc đồng bộ gần nhất, lưu ở rust_tracker_gist_etag_v1. */
-export interface GistSyncMark {
-  gistId: string;
-  etag: string | null;
-  /** Dấu vân tay nội dung: phân biệt "ETag đổi" với "nội dung thật sự đổi". */
+/** Mốc đồng bộ gần nhất với một tài khoản. */
+export interface SyncMark {
+  uid: string;
+  revision: number;
+  /** Dấu vân tay nội dung lúc đồng bộ, để biết máy này đã sửa gì từ đó chưa. */
   fingerprint: string;
   syncedAt: string;
 }
 
-/** Trạng thái Gist đọc được tại một thời điểm. */
-export interface GistSnapshot {
-  gistId: string;
-  etag: string | null;
-  /** null khi Gist chưa có file rust-progress.json. */
-  progress: ProgressPayload | null;
+/** Bản tiến độ trên tài khoản tại một thời điểm. */
+export interface CloudSnapshot {
+  revision: number;
+  progress: ProgressPayload;
+}
+
+export interface CloudStore {
+  read(): Promise<CloudSnapshot | null>;
+  /** Chỉ ghi khi revision trên máy chủ còn đúng bằng expected; trả revision mới, hoặc null nếu đã đổi. */
+  write(progress: ProgressPayload, expected: number | null): Promise<number | null>;
 }
 
 export type MergeField = 'status' | 'checklist' | 'notes' | 'snippet' | 'steps' | 'pomodoro';
@@ -138,14 +136,10 @@ export interface MergeOutcome {
   changes: MergeChange[];
 }
 
-export type ConflictReason = 'http-409' | 'http-412' | 'remote-changed' | 'diverged';
-
 export interface MergeReport extends MergeOutcome {
-  reason: ConflictReason;
-  remote: GistSnapshot & { progress: ProgressPayload };
+  remote: CloudSnapshot;
 }
 
 export type SyncResult =
-  | { status: 'synced' | 'unchanged'; progress: ProgressPayload; message: string; gistId: string }
-  | { status: 'conflict'; progress: ProgressPayload; message: string; report: MergeReport }
-  | { status: 'warning'; progress: ProgressPayload; message: string };
+  | { status: 'pushed' | 'pulled' | 'unchanged' | 'warning'; progress: ProgressPayload; message: string }
+  | { status: 'conflict'; progress: ProgressPayload; message: string; report: MergeReport };

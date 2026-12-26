@@ -1,36 +1,32 @@
-import { CloudDownload, CloudUpload, FileJson, FileText, FolderOpen, X } from 'lucide-react';
+import { FileJson, FileText, FolderOpen, LogIn, LogOut, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { STATUS_LABEL, downloadText, exportJson, exportMarkdown, parseImport } from '../services/exporter';
-import { parseGistId } from '../services/gistSync';
+import type { CloudUser } from '../services/firebase';
 import { countDone, localDay } from '../services/progress';
-import type { ConflictReason, GistConfig, MergeChange, MergeField, MergeReport, ProgressPayload } from '../types';
+import type { MergeChange, MergeField, MergeReport, ProgressPayload } from '../types';
 
 export interface SyncNotice {
   tone: 'ok' | 'warning';
   message: string;
 }
 
+/** off: app chưa cấu hình Firebase; failed: không tải được SDK. */
+export type CloudPhase = 'off' | 'loading' | 'ready' | 'failed';
+
 interface SyncModalProps {
   progress: ProgressPayload;
-  config: GistConfig;
+  phase: CloudPhase;
+  user: CloudUser | null;
   conflict: MergeReport | null;
   notice: SyncNotice | null;
   busy: boolean;
   onClose: () => void;
-  onSaveConfig: (config: GistConfig) => void;
-  onCreateGist: (config: GistConfig) => void;
-  onPull: () => void;
-  onPush: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onSync: () => void;
   onConfirmMerge: () => void;
   onImport: (progress: ProgressPayload, mode: 'replace' | 'merge') => void;
 }
-
-const REASON: Record<ConflictReason, string> = {
-  'http-409': 'GitHub báo xung đột (409) khi ghi.',
-  'http-412': 'Bản trên Gist đã đổi ngay trước khi ghi (412).',
-  'remote-changed': 'Gist có nội dung mới mà máy này chưa tải về.',
-  diverged: 'Cả máy này và Gist đều có thay đổi riêng.',
-};
 
 const FIELD: Record<MergeField, string> = {
   status: 'Trạng thái',
@@ -50,7 +46,7 @@ function ConflictView({ report, busy, onConfirm, onLater }: { report: MergeRepor
   return (
     <section className="rounded-lg border border-doing p-4" aria-labelledby="conflict-title">
       <h3 id="conflict-title" className="font-semibold">Cần xác nhận trước khi ghi đè</h3>
-      <p className="mt-1 text-sm text-muted">{REASON[report.reason]} Chưa có gì bị ghi đè. Đây là bản gộp sẽ được lưu ở cả hai nơi:</p>
+      <p className="mt-1 text-sm text-muted">Cả máy này và tài khoản đều có thay đổi riêng. Chưa có gì bị ghi đè. Đây là bản gộp sẽ được lưu ở cả hai nơi:</p>
       {report.changes.length === 0 ? (
         <p className="mt-3 text-sm">Hai bản chỉ khác thời điểm cập nhật, nội dung học giống nhau.</p>
       ) : (
@@ -61,7 +57,7 @@ function ConflictView({ report, busy, onConfirm, onLater }: { report: MergeRepor
               <dl className="mt-1 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
                 <dt className="text-muted">Máy này</dt>
                 <dd className="line-clamp-3 whitespace-pre-wrap break-words text-muted">{show(change, change.local)}</dd>
-                <dt className="text-muted">Trên Gist</dt>
+                <dt className="text-muted">Tài khoản</dt>
                 <dd className="line-clamp-3 whitespace-pre-wrap break-words text-muted">{show(change, change.remote)}</dd>
                 <dt className="text-rust-soft">Sau khi gộp</dt>
                 <dd className="line-clamp-6 whitespace-pre-wrap break-words">{show(change, change.resolved)}</dd>
@@ -88,39 +84,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function SyncModal(props: SyncModalProps) {
-  const { progress, config, conflict, notice, busy, onClose } = props;
+  const { progress, phase, user, conflict, notice, busy, onClose } = props;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [token, setToken] = useState(config.token);
-  const [gistInput, setGistInput] = useState(config.gistId);
-  const [autoSync, setAutoSync] = useState(config.autoSync);
   const [imported, setImported] = useState<ProgressPayload | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   useEffect(() => {
     // <dialog> gốc lo sẵn việc giữ focus và phím Escape.
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
-  useEffect(() => setGistInput(config.gistId), [config.gistId]);
-
-  const gistId = parseGistId(gistInput);
-  const draft: GistConfig = { token: token.trim(), gistId, autoSync };
-  const dirty = draft.token !== config.token || gistInput.trim() !== config.gistId || autoSync !== config.autoSync;
-  const ready = !busy && !dirty && config.token !== '' && config.gistId !== '';
-
-  const save = () => {
-    if (gistInput.trim() && !gistId) {
-      setFormError('Gist ID không hợp lệ. Hãy dán ID hoặc địa chỉ gist.github.com.');
-      return;
-    }
-    setFormError(null);
-    setGistInput(gistId);
-    props.onSaveConfig(draft);
-  };
 
   const readFile = async (file: File) => {
     const result = parseImport(await file.text());
     setImported(result.ok ? result.progress : null);
-    setFormError(result.ok ? null : result.error);
+    setFileError(result.ok ? null : result.error);
   };
 
   const finishImport = (mode: 'replace' | 'merge') => {
@@ -141,7 +118,7 @@ export default function SyncModal(props: SyncModalProps) {
         <header className="flex items-start justify-between gap-4">
           <div>
             <h2 id="sync-title" className="text-xl font-semibold">Đồng bộ và sao lưu</h2>
-            <p className="mt-1 text-sm text-muted">Dữ liệu luôn được lưu trên máy này trước. Gist là tùy chọn.</p>
+            <p className="mt-1 text-sm text-muted">Tiến độ luôn được lưu trên máy này trước, đăng nhập để dùng trên nhiều máy.</p>
           </div>
           <button type="button" className="rounded p-1.5 text-muted hover:bg-raised hover:text-ink" onClick={() => dialog.current?.close()} aria-label="Đóng">
             <X size={18} />
@@ -149,64 +126,49 @@ export default function SyncModal(props: SyncModalProps) {
         </header>
 
         <div role="status" aria-live="polite">
-          {(formError ?? notice?.message) && (
-            <p className={`rounded-md border px-3 py-2 text-sm ${formError || notice?.tone === 'warning' ? 'border-doing' : 'border-done'}`}>
-              {formError ?? notice?.message}
+          {(fileError ?? notice?.message) && (
+            <p className={`rounded-md border px-3 py-2 text-sm ${fileError || notice?.tone === 'warning' ? 'border-doing' : 'border-done'}`}>
+              {fileError ?? notice?.message}
             </p>
           )}
         </div>
 
         {conflict && <ConflictView report={conflict} busy={busy} onConfirm={props.onConfirmMerge} onLater={() => dialog.current?.close()} />}
 
-        <Section title="GitHub Gist">
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
-            }}
-          >
-            <label className="block">
-              <span className="mb-1.5 block text-sm text-muted">Personal Access Token (chỉ cần quyền gist)</span>
-              <input type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} className="field font-mono" />
-            </label>
-            <label className="block">
-              <span className="mb-1.5 block text-sm text-muted">Gist ID hoặc địa chỉ gist (để trống nếu tạo mới)</span>
-              <input type="text" autoComplete="off" spellCheck={false} value={gistInput} onChange={(e) => setGistInput(e.target.value)} className="field font-mono" />
-            </label>
-            <label className="flex items-center gap-3 text-sm">
-              <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} className="size-4 accent-rust" />
-              Tự đồng bộ vài giây sau mỗi thay đổi
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" className="btn btn-primary" disabled={busy || !dirty}>Lưu cấu hình</button>
-              {!config.gistId && (
-                <button type="button" className="btn" disabled={busy || !draft.token || gistInput.trim() !== ''} onClick={() => props.onCreateGist(draft)}>
-                  Tạo Secret Gist
+        <Section title="Tài khoản Google">
+          {phase === 'off' && <p className="text-sm text-muted">Bản này chưa bật đăng nhập. Tiến độ chỉ lưu trên máy này.</p>}
+          {phase === 'failed' && (
+            <p className="text-sm text-muted">Không tải được phần đăng nhập. Kiểm tra mạng rồi tải lại trang.</p>
+          )}
+          {(phase === 'loading' || phase === 'ready') && !user && (
+            <>
+              <button type="button" className="btn btn-primary" disabled={phase === 'loading' || busy} onClick={props.onSignIn}>
+                <LogIn size={16} aria-hidden /> Đăng nhập bằng Google
+              </button>
+              <p className="mt-4 text-sm leading-6 text-muted">
+                Đăng nhập cùng một tài khoản trên mỗi máy, tiến độ sẽ tự đồng bộ. Ghi chú được lưu trên máy chủ Google (Firebase):
+                không ghi mật khẩu hoặc thông tin nội bộ công ty.
+              </p>
+            </>
+          )}
+          {user && (
+            <>
+              <p className="mb-4 break-words text-sm">
+                Đang đăng nhập: <span className="font-medium">{user.email}</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn" disabled={busy} onClick={props.onSync}>
+                  <RefreshCw size={16} aria-hidden /> Đồng bộ ngay
                 </button>
-              )}
-              <button type="button" className="btn" disabled={!ready} onClick={props.onPull}><CloudDownload size={16} aria-hidden /> Pull</button>
-              <button type="button" className="btn" disabled={!ready} onClick={props.onPush}><CloudUpload size={16} aria-hidden /> Push</button>
-              {(config.token || config.gistId) && (
-                <button
-                  type="button"
-                  className="btn text-danger"
-                  disabled={busy}
-                  onClick={() => {
-                    setToken('');
-                    setGistInput('');
-                    props.onSaveConfig({ token: '', gistId: '', autoSync });
-                  }}
-                >
-                  Xóa cấu hình khỏi máy
+                <button type="button" className="btn" disabled={busy} onClick={props.onSignOut}>
+                  <LogOut size={16} aria-hidden /> Đăng xuất
                 </button>
-              )}
-            </div>
-          </form>
-          <p className="mt-4 text-sm leading-6 text-muted">
-            PAT nằm trong localStorage của riêng trình duyệt này và không có trong file xuất. Secret Gist không được liệt kê công khai,
-            nhưng ai có đường dẫn đều xem được: không ghi thông tin nhạy cảm hoặc nội bộ công ty.
-          </p>
+              </div>
+              <p className="mt-4 text-sm leading-6 text-muted">
+                Tự đồng bộ vài giây sau mỗi thay đổi và khi bạn mở lại tab. Đăng xuất không xóa tiến độ trên máy này.
+              </p>
+            </>
+          )}
         </Section>
 
         <Section title="Sao lưu ra file">

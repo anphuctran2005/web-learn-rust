@@ -12,6 +12,7 @@
     "verify-book": "tsx scripts/verify-book.ts"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "framer-motion": "^15.0.3",
     "lucide-react": "^1.96.0",
     "react": "^18.3.1",

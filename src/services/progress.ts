@@ -122,7 +122,7 @@ export function timeOf(iso: string | null): number {
   return Number.isNaN(time) ? 0 : time;
 }
 
-// ---- Kiểm tra dữ liệu từ bên ngoài (localStorage, file import, Gist) ----
+// ---- Kiểm tra dữ liệu từ bên ngoài (localStorage, file import, tài khoản) ----
 
 type Dict = Record<string, unknown>;
 
@@ -228,7 +228,7 @@ export function loadProgress(storage: StorageAdapter): { progress: ProgressPaylo
     }
     return {
       progress: createEmptyProgress(),
-      warning: `Dữ liệu tiến độ trên máy bị hỏng. Bản gốc được giữ ở khóa ${backupKey}, hãy khôi phục từ Gist hoặc file JSON.`,
+      warning: `Dữ liệu tiến độ trên máy bị hỏng. Bản gốc được giữ ở khóa ${backupKey}, hãy khôi phục từ tài khoản hoặc file JSON.`,
     };
   }
 }
