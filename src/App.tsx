@@ -1,12 +1,11 @@
 import { Menu, Moon, Sun } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import ChapterDetail from './components/ChapterDetail';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import Celebration, { type CelebrationEvent } from './components/Celebration';
 import Dashboard from './components/Dashboard';
 import PomodoroTimer from './components/PomodoroTimer';
-import ProjectBoard from './components/ProjectBoard';
 import Sidebar, { NAV } from './components/Sidebar';
-import SyncModal, { type CloudPhase, type SyncNotice } from './components/SyncModal';
-import TimelineView from './components/TimelineView';
+import { SprintHeaderPill } from './components/SprintBanner';
+import type { CloudPhase, SyncNotice } from './components/SyncModal';
 import { FIREBASE_CONFIG } from './config/firebase';
 import { RUST_BOOK } from './data/rustBook';
 import { acceptMerge, clearLegacyGistKeys, syncProgress, type SyncDeps } from './services/cloudSync';
@@ -20,10 +19,16 @@ import {
   saveProgress,
   toggleProjectStep,
   updateChapter,
+  updateSprint,
 } from './services/progress';
 import { createBrowserStorage } from './services/storage';
 import { THEME_KEY, loadTheme, saveTheme, type Theme } from './services/theme';
-import type { ChapterProgress, MergeReport, ProgressPayload, SyncResult } from './types';
+import type { ChapterProgress, MergeReport, ProgressPayload, SprintConfig, SyncResult } from './types';
+
+const ChapterDetail = lazy(() => import('./components/ChapterDetail'));
+const TimelineView = lazy(() => import('./components/TimelineView'));
+const ProjectBoard = lazy(() => import('./components/ProjectBoard'));
+const SyncModal = lazy(() => import('./components/SyncModal'));
 
 const SYNC_DELAY_MS = 4000;
 
@@ -62,6 +67,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => loadTheme(storage, systemDark.matches));
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [celebration, setCelebration] = useState<CelebrationEvent | null>(null);
   /** Tăng sau mỗi lần sửa tại tab này; là tín hiệu hẹn giờ auto-sync. */
   const [edits, setEdits] = useState(0);
 
@@ -120,18 +126,26 @@ export default function App() {
     [enqueue],
   );
 
-  // Tải SDK ngay khi mở app: chờ tới lúc bấm nút mới tải thì trình duyệt sẽ chặn cửa sổ đăng nhập.
+  // Tải SDK sau khi render khung đầu (idle) để không chặn FCP nhưng vẫn kịp trước khi người dùng bấm đăng nhập.
   useEffect(() => {
     if (!FIREBASE_CONFIG || connecting.current) return;
     connecting.current = true;
     const config = FIREBASE_CONFIG;
-    import('./services/firebase').then(
-      ({ connectFirebase }) => {
-        client.current = connectFirebase(config, setUser);
-        setPhase('ready');
-      },
-      () => setPhase('failed'),
-    );
+    const load = () => {
+      import('./services/firebase').then(
+        ({ connectFirebase }) => {
+          client.current = connectFirebase(config, setUser);
+          setPhase('ready');
+        },
+        () => setPhase('failed'),
+      );
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(load, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = globalThis.setTimeout(load, 800);
+    return () => globalThis.clearTimeout(timer);
   }, []);
 
   const uid = user?.uid;
@@ -199,15 +213,38 @@ export default function App() {
     setTheme(next);
   };
 
+  const triggerCelebration = useCallback((event: Omit<CelebrationEvent, 'id'>) => {
+    setCelebration({ ...event, id: Date.now() });
+  }, []);
+
   const onChapterChange = useCallback(
     (id: number, patch: Partial<Omit<ChapterProgress, 'updatedAt'>>) => commit((p) => updateChapter(p, id, patch, new Date())),
     [commit],
+  );
+  const onStartSprint = useCallback(
+    (config: Omit<SprintConfig, 'updatedAt'>) => {
+      commit((p) => updateSprint(p, config, new Date()));
+      triggerCelebration({
+        title: 'Đã kích hoạt Deadline 7 ngày!',
+        subtitle: `Bắt đầu từ ${config.startDate} · Cam kết ${config.dailyHours}h+/ngày.`,
+        burst: true,
+      });
+    },
+    [commit, triggerCelebration],
   );
   const onToggleStep = useCallback(
     (projectId: string, stepId: string) => commit((p) => toggleProjectStep(p, projectId, stepId, new Date())),
     [commit],
   );
-  const onPomodoro = useCallback(() => commit((p) => completePomodoro(p, new Date())), [commit]);
+  const onPomodoro = useCallback(() => {
+    commit((p) => completePomodoro(p, new Date()));
+    triggerCelebration({
+      title: 'Xong 1 phiên Pomodoro!',
+      subtitle: 'Nghỉ ngắn 5 phút rồi quay lại Code Arena.',
+      xp: 30,
+      burst: false,
+    });
+  }, [commit, triggerCelebration]);
 
   const onSignIn = async () => {
     const error = (await client.current?.signIn()) ?? null;
@@ -251,6 +288,7 @@ export default function App() {
 
   const href = hrefOf(view);
   const themeLabel = theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+  const hasSprintPill = Boolean(progress.sprint);
 
   return (
     <>
@@ -273,7 +311,8 @@ export default function App() {
             </a>
           ))}
         </nav>
-        <div className="ml-auto">
+        <SprintHeaderPill progress={progress} />
+        <div className={hasSprintPill ? 'ml-auto md:ml-0' : 'ml-auto'}>
           <PomodoroTimer sessionsToday={progress.pomodoro.completedSessions[localDay(new Date())] ?? 0} onComplete={onPomodoro} />
         </div>
         <button type="button" className="p-2 text-muted hover:text-ink" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
@@ -298,28 +337,42 @@ export default function App() {
               Trình duyệt không cho lưu dữ liệu (chế độ riêng tư hoặc hết dung lượng). Hãy Export JSON trước khi đóng tab.
             </p>
           )}
-          {chapter && <ChapterDetail key={chapter.id} chapter={chapter} progress={progress} onChange={onChapterChange} />}
-          {view.name === 'dashboard' && <Dashboard progress={progress} />}
-          {view.name === 'timeline' && <TimelineView progress={progress} />}
-          {view.name === 'projects' && <ProjectBoard progress={progress} onToggleStep={onToggleStep} />}
+          <Suspense fallback={<div className="wrap py-12 font-mono text-sm text-muted">Đang tải...</div>}>
+            {chapter && (
+              <ChapterDetail
+                key={chapter.id}
+                chapter={chapter}
+                progress={progress}
+                onChange={onChapterChange}
+                onCelebrate={triggerCelebration}
+              />
+            )}
+            {view.name === 'dashboard' && <Dashboard progress={progress} onStartSprint={onStartSprint} />}
+            {view.name === 'timeline' && <TimelineView progress={progress} />}
+            {view.name === 'projects' && <ProjectBoard progress={progress} onToggleStep={onToggleStep} />}
+          </Suspense>
         </main>
       </div>
 
+      <Celebration event={celebration} onDismiss={() => setCelebration(null)} />
+
       {syncOpen && (
-        <SyncModal
-          progress={progress}
-          phase={phase}
-          user={user}
-          conflict={conflict}
-          notice={notice}
-          busy={busy}
-          onClose={() => setSyncOpen(false)}
-          onSignIn={() => void onSignIn()}
-          onSignOut={() => void onSignOut()}
-          onSync={() => uid && void sync(uid)}
-          onConfirmMerge={onConfirmMerge}
-          onImport={onImport}
-        />
+        <Suspense fallback={null}>
+          <SyncModal
+            progress={progress}
+            phase={phase}
+            user={user}
+            conflict={conflict}
+            notice={notice}
+            busy={busy}
+            onClose={() => setSyncOpen(false)}
+            onSignIn={() => void onSignIn()}
+            onSignOut={() => void onSignOut()}
+            onSync={() => uid && void sync(uid)}
+            onConfirmMerge={onConfirmMerge}
+            onImport={onImport}
+          />
+        </Suspense>
       )}
     </>
   );

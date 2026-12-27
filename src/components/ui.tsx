@@ -1,13 +1,24 @@
-import { motion } from 'framer-motion';
 import { Check } from 'lucide-react';
 import { milestoneOf } from '../data/milestones';
 import type { ChapterStatus, ChecklistItem } from '../types';
 
 /** Ô số chương kiêm trạng thái: viền mảnh là chưa học, viền đậm là đang học, tô đầy là đã xong. */
-export function ChapterMark({ id, status, className = 'size-7 text-sm' }: { id: number; status: ChapterStatus; className?: string }) {
+export function ChapterMark({
+  id,
+  status,
+  debt = false,
+  className = 'size-7 text-sm',
+}: {
+  id: number;
+  status: ChapterStatus;
+  debt?: boolean;
+  className?: string;
+}) {
   const look =
     status === 'done'
-      ? 'border border-ms text-ms-on'
+      ? debt
+        ? 'border-2 border-warn text-ink font-bold'
+        : 'border border-ms text-ms-on'
       : status === 'doing'
         ? 'border-[3px] border-ms-ink font-bold text-ink'
         : 'border border-line text-muted';
@@ -17,11 +28,10 @@ export function ChapterMark({ id, status, className = 'size-7 text-sm' }: { id: 
       aria-hidden
       className={`relative isolate grid shrink-0 place-items-center font-mono tabular-nums transition-colors ${look} ${className}`}
     >
-      <motion.span
-        className="absolute inset-0 -z-10 origin-bottom bg-ms"
-        initial={false}
-        animate={{ scaleY: status === 'done' ? 1 : 0 }}
-        transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+      <span
+        className={`absolute inset-0 -z-10 origin-bottom transition-transform duration-300 ease-out ${debt ? 'bg-warn/25' : 'bg-ms'} ${
+          status === 'done' ? 'scale-y-100' : 'scale-y-0'
+        }`}
       />
       {id}
     </span>

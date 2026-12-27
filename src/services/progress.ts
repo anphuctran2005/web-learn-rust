@@ -1,14 +1,20 @@
+import { chapterChecklist } from '../data/rustBook';
+import { DEFAULT_DAILY_HOURS, SPRINT_DAYS, SPRINT_DURATION_DAYS } from '../data/sprint';
 import { CHAPTER_COUNT } from '../data/validateBook';
 import type {
+  Chapter,
   ChapterProgress,
   ChapterStatus,
+  GateStatus,
   PomodoroState,
   ProgressPayload,
   ProjectProgress,
+  SprintConfig,
   StorageAdapter,
 } from '../types';
 
 export const PROGRESS_KEY = 'rust_tracker_progress_v1';
+export const MIN_ESSENCE_NOTES_LENGTH = 40;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES: readonly ChapterStatus[] = ['todo', 'doing', 'done'];
@@ -62,6 +68,97 @@ export function updateChapter(
     updatedAt: now.toISOString(),
   };
   return touch({ ...progress, chapters: { ...progress.chapters, [id]: next } }, now);
+}
+
+export function updateSprint(
+  progress: ProgressPayload,
+  sprint: Omit<SprintConfig, 'updatedAt'> | null,
+  now: Date,
+): ProgressPayload {
+  return touch(
+    {
+      ...progress,
+      sprint: sprint
+        ? {
+            startDate: sprint.startDate,
+            durationDays: Math.max(1, Math.min(30, Math.round(sprint.durationDays || SPRINT_DURATION_DAYS))),
+            dailyHours: Math.max(1, Math.min(16, Number(sprint.dailyHours || DEFAULT_DAILY_HOURS))),
+            updatedAt: now.toISOString(),
+          }
+        : null,
+    },
+    now,
+  );
+}
+
+export function evaluateChapterGate(chapter: Chapter, state: ChapterProgress): GateStatus {
+  const items = chapterChecklist(chapter);
+  const checklistTicked = items.filter((item) => state.checklist[item.id] === true).length;
+  const checklistDone = items.length === 0 || checklistTicked === items.length;
+  const challengeDone = state.challengePassed === true;
+  const notesLength = state.notes.trim().length;
+  const notesDone = notesLength >= MIN_ESSENCE_NOTES_LENGTH;
+
+  const missing: string[] = [];
+  if (!challengeDone) missing.push('Pass thử thách Code Arena bằng rustc thật');
+  if (!notesDone) missing.push(`Viết giải thích bản chất tối thiểu ${MIN_ESSENCE_NOTES_LENGTH} ký tự (hiện có ${notesLength})`);
+  if (!checklistDone) missing.push(`Hoàn thành checklist luyện tập (${checklistTicked}/${items.length})`);
+
+  return {
+    canComplete: checklistDone && challengeDone && notesDone,
+    checklistDone,
+    checklistTicked,
+    checklistTotal: items.length,
+    challengeDone,
+    notesDone,
+    notesLength,
+    notesRequired: MIN_ESSENCE_NOTES_LENGTH,
+    missing,
+  };
+}
+
+export interface XpSummary {
+  xp: number;
+  level: number;
+  rank: string;
+  nextLevelXp: number;
+  progressInLevel: number;
+}
+
+const RANKS = [
+  'Cargo Rookie',
+  'Borrow Fighter',
+  'Ownership Architect',
+  'Trait Tactician',
+  'Lifetime Mage',
+  'Concurrency Pilot',
+  'Rustacean Sprint Master',
+];
+
+export function computeXp(progress: ProgressPayload): XpSummary {
+  let xp = 0;
+  for (const id of CHAPTER_IDS) {
+    const c = progress.chapters[String(id)];
+    if (!c) continue;
+    if (c.challengePassed) xp += 150;
+    if (c.status === 'done') xp += c.gateBypassed ? 40 : 200;
+    if (c.notes.trim().length >= MIN_ESSENCE_NOTES_LENGTH) xp += 50;
+  }
+  for (const day of SPRINT_DAYS) {
+    const allClean = day.chapterIds.every((id) => {
+      const c = progress.chapters[String(id)];
+      return c?.status === 'done' && !c.gateBypassed;
+    });
+    if (allClean) xp += 250;
+  }
+  const sessions = Object.values(progress.pomodoro.completedSessions).reduce((sum, n) => sum + n, 0);
+  xp += sessions * 30;
+
+  const step = 600;
+  const level = Math.floor(xp / step) + 1;
+  const rank = RANKS[Math.min(RANKS.length - 1, level - 1)] ?? 'Cargo Rookie';
+  const progressInLevel = Math.round(((xp % step) / step) * 100);
+  return { xp, level, rank, nextLevelXp: level * step, progressInLevel };
 }
 
 export function toggleProjectStep(progress: ProgressPayload, projectId: string, stepId: string, now: Date): ProgressPayload {
@@ -136,12 +233,38 @@ const asTicks = (value: unknown): Record<string, boolean> =>
 
 function normalizeChapter(raw: unknown): ChapterProgress {
   const c = asDict(raw);
-  return {
+  const base: ChapterProgress = {
     status: STATUSES.find((s) => s === c['status']) ?? 'todo',
     checklist: asTicks(c['checklist']),
     notes: asText(c['notes']),
     snippet: asText(c['snippet']),
     updatedAt: asIso(c['updatedAt']),
+  };
+  if (typeof c['challengePassed'] === 'boolean') base.challengePassed = c['challengePassed'];
+  if (typeof c['challengeCode'] === 'string') base.challengeCode = c['challengeCode'];
+  if (c['challengePassedAt'] === null || typeof c['challengePassedAt'] === 'string') {
+    const at = asIso(c['challengePassedAt']);
+    if (at !== null) base.challengePassedAt = at;
+  }
+  if (typeof c['gateBypassed'] === 'boolean') base.gateBypassed = c['gateBypassed'];
+  return base;
+}
+
+function normalizeSprint(raw: unknown): SprintConfig | undefined {
+  if (!isDict(raw)) return undefined;
+  const startDate = raw['startDate'];
+  if (typeof startDate !== 'string' || !DAY.test(startDate)) return undefined;
+  const durationDays = typeof raw['durationDays'] === 'number' && Number.isFinite(raw['durationDays'])
+    ? Math.max(1, Math.min(30, Math.round(raw['durationDays'])))
+    : SPRINT_DURATION_DAYS;
+  const dailyHours = typeof raw['dailyHours'] === 'number' && Number.isFinite(raw['dailyHours'])
+    ? Math.max(1, Math.min(16, raw['dailyHours']))
+    : DEFAULT_DAILY_HOURS;
+  return {
+    startDate,
+    durationDays,
+    dailyHours,
+    updatedAt: asIso(raw['updatedAt']),
   };
 }
 
@@ -166,7 +289,8 @@ export function normalizeProgress(raw: unknown): ProgressPayload {
     throw new Error('Dữ liệu không phải tiến độ Rust Tracker phiên bản 1.');
   }
   const chapters = raw['chapters'];
-  return {
+  const sprint = normalizeSprint(raw['sprint']);
+  const payload: ProgressPayload = {
     schemaVersion: 1,
     updatedAt: asIso(raw['updatedAt']),
     chapters: Object.fromEntries(CHAPTER_IDS.map((id) => [String(id), normalizeChapter(chapters[String(id)])])),
@@ -178,6 +302,8 @@ export function normalizeProgress(raw: unknown): ProgressPayload {
     ),
     pomodoro: normalizePomodoro(raw['pomodoro']),
   };
+  if (sprint) payload.sprint = sprint;
+  return payload;
 }
 
 function canonical(value: unknown): unknown {

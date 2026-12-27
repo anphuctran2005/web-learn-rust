@@ -104,3 +104,44 @@
     background-image: repeating-linear-gradient(transparent 0 31px, rgb(var(--rule)) 31px 32px);
   }
 }
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes particle-burst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(calc(var(--px) * 0.45), calc(var(--py) * 0.45), 0) scale(1.2) rotate(calc(var(--pr) * 0.5));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--px), var(--py), 0) scale(0.75) rotate(var(--pr));
+  }
+}
+
+.anim-toast-in {
+  animation: toast-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.anim-particle {
+  animation: particle-burst 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-toast-in,
+  .anim-particle {
+    animation: none;
+  }
+}

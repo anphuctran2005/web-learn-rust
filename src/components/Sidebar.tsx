@@ -1,19 +1,21 @@
 import { X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { MILESTONES } from '../data/milestones';
 import { RUST_BOOK } from '../data/rustBook';
+import { sprintDayOf } from '../data/sprint';
 import { STATUS_LABEL } from '../services/exporter';
 import { countDone, overallPercent } from '../services/progress';
 import type { Chapter, ChapterStatus, ProgressPayload } from '../types';
 import { ChapterMark } from './ui';
 
-type Filter = 'all' | ChapterStatus;
+type Filter = 'all' | ChapterStatus | 'debt';
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Tất cả' },
   { id: 'todo', label: STATUS_LABEL.todo },
   { id: 'doing', label: STATUS_LABEL.doing },
   { id: 'done', label: STATUS_LABEL.done },
+  { id: 'debt', label: 'Nợ' },
 ];
 
 export const NAV = [
@@ -39,7 +41,7 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-export default function Sidebar({ progress, currentHref, open, onClose }: SidebarProps) {
+const Sidebar = memo(function Sidebar({ progress, currentHref, open, onClose }: SidebarProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -50,7 +52,10 @@ export default function Sidebar({ progress, currentHref, open, onClose }: Sideba
         chapters: RUST_BOOK.filter(
           (c) =>
             milestone.chapterIds.includes(c.id) &&
-            (filter === 'all' || progress.chapters[String(c.id)]?.status === filter) &&
+            (filter === 'all' ||
+              (filter === 'debt'
+                ? progress.chapters[String(c.id)]?.status === 'done' && progress.chapters[String(c.id)]?.gateBypassed === true
+                : progress.chapters[String(c.id)]?.status === filter)) &&
             matches(c, query),
         ),
       })).filter((group) => group.chapters.length > 0),
@@ -122,7 +127,10 @@ export default function Sidebar({ progress, currentHref, open, onClose }: Sideba
               <ul>
                 {chapters.map((chapter) => {
                   const href = `#/chapter/${chapter.id}`;
-                  const status = progress.chapters[String(chapter.id)]?.status ?? 'todo';
+                  const state = progress.chapters[String(chapter.id)];
+                  const status = state?.status ?? 'todo';
+                  const debt = status === 'done' && state?.gateBypassed === true;
+                  const day = sprintDayOf(chapter.id);
                   const current = currentHref === href;
                   return (
                     <li key={chapter.id}>
@@ -132,11 +140,12 @@ export default function Sidebar({ progress, currentHref, open, onClose }: Sideba
                         aria-current={current ? 'page' : undefined}
                         className={`flex items-center gap-3 px-4 py-1 text-[15px] leading-5 ${current ? 'bg-surface font-medium' : 'hover:bg-surface'}`}
                       >
-                        <ChapterMark id={chapter.id} status={status} />
-                        <span className="min-w-0">
+                        <ChapterMark id={chapter.id} status={status} debt={debt} />
+                        <span className="min-w-0 flex-1">
                           {chapter.title}
                           <span className="sr-only"> ({STATUS_LABEL[status]})</span>
                         </span>
+                        {day && <span className="font-mono text-[11px] text-muted">N{day.day}</span>}
                       </a>
                     </li>
                   );
@@ -148,4 +157,6 @@ export default function Sidebar({ progress, currentHref, open, onClose }: Sideba
       </aside>
     </>
   );
-}
+});
+
+export default Sidebar;

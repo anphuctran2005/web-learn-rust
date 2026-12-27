@@ -71,6 +71,14 @@ export interface ChapterProgress {
   snippet: string;
   /** ISO timestamp của lần sửa cuối, null nếu chưa từng đụng tới. */
   updatedAt: string | null;
+  /** Đã vượt qua bài code thực hành trong Code Arena chưa. */
+  challengePassed?: boolean;
+  /** Đoạn code đang làm dở hoặc đã pass trong Code Arena. */
+  challengeCode?: string;
+  /** Thời điểm pass Code Arena lần đầu. */
+  challengePassedAt?: string | null;
+  /** true nếu người học chọn "Tạm vượt (Ghi nợ bản chất)" khi chưa đủ điều kiện Hard Gate. */
+  gateBypassed?: boolean;
 }
 
 export interface ProjectProgress {
@@ -86,12 +94,67 @@ export interface PomodoroState {
   lastActiveDate: string | null;
 }
 
+export interface SprintConfig {
+  /** Ngày bắt đầu sprint theo giờ địa phương (YYYY-MM-DD). */
+  startDate: string;
+  /** Tổng số ngày của sprint (mặc định 7). */
+  durationDays: number;
+  /** Mục tiêu số giờ học mỗi ngày (mặc định 3). */
+  dailyHours: number;
+  /** ISO timestamp lần chỉnh gần nhất (dùng để merge khi sync). */
+  updatedAt: string | null;
+}
+
 export interface ProgressPayload {
   schemaVersion: 1;
   updatedAt: string | null;
   chapters: Record<string, ChapterProgress>;
   projects: Record<string, ProjectProgress>;
   pomodoro: PomodoroState;
+  sprint?: SprintConfig | null;
+}
+
+export type ChallengeKind = 'fix_compiler' | 'essence' | 'ai_review';
+
+export interface ChapterChallenge {
+  id: string;
+  chapterId: number;
+  kind: ChallengeKind;
+  title: string;
+  prompt: string;
+  aiReviewFocus: string;
+  starterCode: string;
+  /** Phần kiểm chứng ghép sau code người học trước khi gửi tới rustc. */
+  testHarness: string;
+  /** Chạy ở chế độ `cargo test` (`#[test]`) thay vì `fn main()`. */
+  runAsTests?: boolean;
+  hint: string;
+}
+
+export interface TheorySection {
+  heading: string;
+  essence: string;
+  code?: string;
+  keyTakeaway: string;
+}
+
+export interface ChapterTheory {
+  chapterId: number;
+  summary: string;
+  mentalModel: string;
+  sections: TheorySection[];
+}
+
+export interface GateStatus {
+  canComplete: boolean;
+  checklistDone: boolean;
+  checklistTicked: number;
+  checklistTotal: number;
+  challengeDone: boolean;
+  notesDone: boolean;
+  notesLength: number;
+  notesRequired: number;
+  missing: string[];
 }
 
 export interface StorageAdapter {
@@ -121,7 +184,7 @@ export interface CloudStore {
   write(progress: ProgressPayload, expected: number | null): Promise<number | null>;
 }
 
-export type MergeField = 'status' | 'checklist' | 'notes' | 'snippet' | 'steps' | 'pomodoro';
+export type MergeField = 'status' | 'checklist' | 'notes' | 'snippet' | 'challenge' | 'steps' | 'pomodoro' | 'sprint';
 
 export interface MergeChange {
   target: string;

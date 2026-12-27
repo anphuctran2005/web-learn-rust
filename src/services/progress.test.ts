@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { RUST_BOOK, chapterChecklist } from '../data/rustBook';
 import {
   PROGRESS_KEY,
   completePomodoro,
+  computeXp,
   createEmptyProgress,
   currentStreak,
+  evaluateChapterGate,
   fingerprint,
   loadProgress,
   localDay,
@@ -13,6 +16,7 @@ import {
   saveProgress,
   toggleProjectStep,
   updateChapter,
+  updateSprint,
 } from './progress';
 import { createMemoryStorage } from './storage';
 
@@ -154,5 +158,29 @@ describe('load/save', () => {
   it('storage đầy: trả false thay vì ném lỗi', () => {
     const storage = { ...createMemoryStorage(), setItem: () => { throw new Error('QuotaExceeded'); } };
     expect(saveProgress(createEmptyProgress(), storage)).toBe(false);
+  });
+});
+
+describe('Hard Gate & XP & Sprint', () => {
+  it('chặn Đã xong nếu thiếu Code Arena, giải thích bản chất hoặc checklist', () => {
+    const ch1 = RUST_BOOK[0]!;
+    const empty = createEmptyProgress().chapters['1']!;
+    expect(evaluateChapterGate(ch1, empty).canComplete).toBe(false);
+
+    const allChecked = Object.fromEntries(chapterChecklist(ch1).map((i) => [i.id, true]));
+    const full = {
+      ...empty,
+      challengePassed: true,
+      notes: 'Ownership giúp quản lý bộ nhớ không cần GC bằng 3 quy tắc rõ ràng tại compile-time.',
+      checklist: allChecked,
+    };
+    expect(evaluateChapterGate(ch1, full).canComplete).toBe(true);
+  });
+
+  it('tính XP tăng khi pass challenge, xong chương sạch và giữ sprint khi normalize', () => {
+    let p = updateSprint(createEmptyProgress(), { startDate: '2026-12-27', durationDays: 7, dailyHours: 3.5 }, NOW);
+    p = updateChapter(p, 1, { status: 'done', challengePassed: true, notes: 'A'.repeat(45) }, NOW);
+    expect(computeXp(p).xp).toBeGreaterThanOrEqual(400);
+    expect(normalizeProgress(JSON.parse(JSON.stringify(p))).sprint?.startDate).toBe('2026-12-27');
   });
 });

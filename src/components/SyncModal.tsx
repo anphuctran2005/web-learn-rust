@@ -33,8 +33,10 @@ const FIELD: Record<MergeField, string> = {
   checklist: 'Checklist',
   notes: 'Ghi chú',
   snippet: 'Snippet',
+  challenge: 'Code Arena',
   steps: 'Các bước',
   pomodoro: 'Phiên học',
+  sprint: 'Sprint 7 ngày',
 };
 
 function show(change: MergeChange, value: string): string {

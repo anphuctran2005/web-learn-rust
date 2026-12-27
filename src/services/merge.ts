@@ -6,6 +6,7 @@ import type {
   PomodoroState,
   ProgressPayload,
   ProjectProgress,
+  SprintConfig,
 } from '../types';
 import { EMPTY_CHAPTER, timeOf } from './progress';
 
@@ -75,6 +76,16 @@ export function mergeProgress(local: ProgressPayload, remote: ProgressPayload): 
   for (const id of new Set([...Object.keys(local.chapters), ...Object.keys(remote.chapters)])) {
     const l = local.chapters[id] ?? EMPTY_CHAPTER;
     const r = remote.chapters[id] ?? EMPTY_CHAPTER;
+    const challengePassed = l.challengePassed === true || r.challengePassed === true;
+    const newerIsLocal = timeOf(l.updatedAt) >= timeOf(r.updatedAt);
+    const challengeCode =
+      (newerIsLocal ? l.challengeCode : r.challengeCode) ?? (newerIsLocal ? r.challengeCode : l.challengeCode);
+    const challengePassedAt = latest(l.challengePassedAt ?? null, r.challengePassedAt ?? null);
+    const gateBypassed =
+      l.gateBypassed || r.gateBypassed
+        ? (newerIsLocal ? l.gateBypassed : r.gateBypassed) ?? false
+        : undefined;
+
     const merged: ChapterProgress = {
       status: mergeStatus(l, r),
       checklist: mergeTicks(l.checklist, r.checklist),
@@ -82,12 +93,23 @@ export function mergeProgress(local: ProgressPayload, remote: ProgressPayload): 
       snippet: mergeText({ text: l.snippet, at: l.updatedAt }, { text: r.snippet, at: r.updatedAt }, '// '),
       updatedAt: latest(l.updatedAt, r.updatedAt),
     };
+    if (challengePassed) merged.challengePassed = true;
+    if (challengeCode !== undefined) merged.challengeCode = challengeCode;
+    if (challengePassedAt !== null) merged.challengePassedAt = challengePassedAt;
+    if (gateBypassed !== undefined) merged.gateBypassed = gateBypassed;
     chapters[id] = merged;
     const target = `Chương ${id}`;
     note(target, 'status', l.status, r.status, merged.status);
     note(target, 'checklist', countTicks(l.checklist), countTicks(r.checklist), countTicks(merged.checklist));
     note(target, 'notes', l.notes, r.notes, merged.notes);
     note(target, 'snippet', l.snippet, r.snippet, merged.snippet);
+    note(
+      target,
+      'challenge',
+      `${l.challengePassed ? 'pass' : 'todo'}${l.gateBypassed ? '/debt' : ''}`,
+      `${r.challengePassed ? 'pass' : 'todo'}${r.gateBypassed ? '/debt' : ''}`,
+      `${merged.challengePassed ? 'pass' : 'todo'}${merged.gateBypassed ? '/debt' : ''}`,
+    );
   }
 
   const projects: ProgressPayload['projects'] = {};
@@ -103,8 +125,27 @@ export function mergeProgress(local: ProgressPayload, remote: ProgressPayload): 
   const pomodoro = mergePomodoro(local.pomodoro, remote.pomodoro);
   note('Pomodoro', 'pomodoro', countSessions(local.pomodoro), countSessions(remote.pomodoro), countSessions(pomodoro));
 
+  const mergeSprint = (l?: SprintConfig | null, r?: SprintConfig | null): SprintConfig | undefined => {
+    if (!l && !r) return undefined;
+    if (!l) return r ?? undefined;
+    if (!r) return l;
+    return timeOf(l.updatedAt) >= timeOf(r.updatedAt) ? l : r;
+  };
+  const sprint = mergeSprint(local.sprint, remote.sprint);
+  const sprintLabel = (s?: SprintConfig | null) => (s ? `${s.startDate} (${s.durationDays}d)` : 'chưa bật');
+  note('Sprint 7 ngày', 'sprint', sprintLabel(local.sprint), sprintLabel(remote.sprint), sprintLabel(sprint));
+
+  const mergedPayload: ProgressPayload = {
+    schemaVersion: 1,
+    updatedAt: latest(local.updatedAt, remote.updatedAt),
+    chapters,
+    projects,
+    pomodoro,
+  };
+  if (sprint) mergedPayload.sprint = sprint;
+
   return {
-    merged: { schemaVersion: 1, updatedAt: latest(local.updatedAt, remote.updatedAt), chapters, projects, pomodoro },
+    merged: mergedPayload,
     changes,
   };
 }

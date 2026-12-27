@@ -1,8 +1,9 @@
 import { MILESTONES } from '../data/milestones';
 import { PROJECTS } from '../data/projects';
 import { RUST_BOOK, chapterChecklist } from '../data/rustBook';
+import { getSprintStats } from '../data/sprint';
 import type { ChapterStatus, ProgressPayload } from '../types';
-import { EMPTY_CHAPTER, countDone, currentStreak, localDay, normalizeProgress, overallPercent } from './progress';
+import { EMPTY_CHAPTER, computeXp, countDone, currentStreak, localDay, normalizeProgress, overallPercent } from './progress';
 
 const APP_ID = 'personal-rust-learning-tracker';
 
@@ -40,6 +41,8 @@ const box = (checked: boolean | undefined) => (checked ? '[x]' : '[ ]');
 
 export function exportMarkdown(progress: ProgressPayload, now: Date): string {
   const sessions = Object.values(progress.pomodoro.completedSessions).reduce((sum, n) => sum + n, 0);
+  const sprint = getSprintStats(progress, now);
+  const xp = computeXp(progress);
   const lines: string[] = [
     '# Báo cáo học Rust',
     '',
@@ -48,21 +51,28 @@ export function exportMarkdown(progress: ProgressPayload, now: Date): string {
     '## Tổng quan',
     '',
     `- Tiến độ: ${overallPercent(progress)}% (${countDone(progress)}/${RUST_BOOK.length} chương)`,
+    `- XP & Cấp độ: ${xp.xp} XP — Level ${xp.level} (${xp.rank})`,
+    ...(sprint.active
+      ? [
+          `- Sprint 7 ngày: bắt đầu ${sprint.startDate}, ngày ${Math.min(sprint.currentDay, sprint.durationDays)}/${sprint.durationDays}, nợ bản chất: ${sprint.debtChapterIds.length} chương`,
+        ]
+      : []),
     `- Streak hiện tại: ${currentStreak(progress.pomodoro.activeDays, localDay(now))} ngày`,
     `- Pomodoro: ${sessions} phiên tập trung`,
     ...MILESTONES.map((m) => `- ${m.title}: ${countDone(progress, m.chapterIds)}/${m.chapterIds.length} chương`),
     '',
     '## 21 chương',
     '',
-    '| # | Chương | Trạng thái | Checklist |',
-    '| --- | --- | --- | --- |',
+    '| # | Chương | Trạng thái | Arena | Checklist |',
+    '| --- | --- | --- | --- | --- |',
   ];
 
   for (const chapter of RUST_BOOK) {
     const state = progress.chapters[String(chapter.id)] ?? EMPTY_CHAPTER;
     const items = chapterChecklist(chapter);
     const ticked = items.filter((item) => state.checklist[item.id]).length;
-    lines.push(`| ${chapter.id} | [${chapter.title}](${chapter.url}) | ${STATUS_LABEL[state.status]} | ${ticked}/${items.length} |`);
+    const arena = state.challengePassed ? 'PASS' : state.gateBypassed ? 'Nợ bản chất' : '-';
+    lines.push(`| ${chapter.id} | [${chapter.title}](${chapter.url}) | ${STATUS_LABEL[state.status]} | ${arena} | ${ticked}/${items.length} |`);
   }
 
   lines.push('', '## Dự án', '');

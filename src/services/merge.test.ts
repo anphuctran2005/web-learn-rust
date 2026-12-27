@@ -106,4 +106,19 @@ describe('mergeProgress', () => {
     ]);
     expect(mergeProgress(local, local).changes).toEqual([]);
   });
+
+  it('merge challengePassed theo OR và sprint theo updatedAt mới hơn', () => {
+    const local: ProgressPayload = {
+      ...withChapter(4, { challengePassed: true, challengeCode: 'fn ok() {}', updatedAt: T2 }),
+      sprint: { startDate: '2026-12-27', durationDays: 7, dailyHours: 3, updatedAt: T2 },
+    };
+    const remote: ProgressPayload = {
+      ...withChapter(4, { challengePassed: false, gateBypassed: true, updatedAt: T1 }),
+      sprint: { startDate: '2026-12-20', durationDays: 7, dailyHours: 3, updatedAt: T1 },
+    };
+    const { merged } = mergeProgress(local, remote);
+    expect(merged.chapters['4']?.challengePassed).toBe(true);
+    expect(merged.chapters['4']?.gateBypassed).toBe(false);
+    expect(merged.sprint?.startDate).toBe('2026-12-27');
+  });
 });
